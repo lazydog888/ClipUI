@@ -4,9 +4,9 @@
 
 **讓 AI agent 幫你把 UI 合成到影片裡的手機螢幕上**：綠幕／藍幕手機、不用專業影視軟體。
 
-https://github.com/user-attachments/assets/bdfe6f7a-d2e6-4f53-b45a-9734ff106c5d
+![左：原片　右：ClipUI 自動合成（動態 UI）](docs/demo.jpg)
 
-左：原片　右：ClipUI 自動合成（動態 UI）
+[看對照影片（21 秒）](docs/demo.mp4)
 
 ## 這是什麼
 
