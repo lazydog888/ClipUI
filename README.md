@@ -4,9 +4,9 @@
 
 **Let an AI agent composite your UI onto the phone screen in a video**: a green- or blue-screen phone, no VFX software needed.
 
-![Left: original. Right: composited automatically by ClipUI (animated UI)](docs/demo.jpg)
+https://github.com/user-attachments/assets/bdfe6f7a-d2e6-4f53-b45a-9734ff106c5d
 
-[Watch the comparison video (21 s)](docs/demo.mp4)
+Left: original. Right: composited automatically by ClipUI (animated UI).
 
 ## What it is
 
