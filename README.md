@@ -1,121 +1,92 @@
 # ClipUI
 
-**讓 AI agent 幫你把 UI 合成到影片裡的手機螢幕上**：綠幕／藍幕手機、不用專業影視軟體。
-（English below.）
+**English** | [繁體中文](README.zh-TW.md)
 
-![左：原片　右：ClipUI 自動合成（動態 UI）](docs/demo.jpg)
+**Let an AI agent composite your UI onto the phone screen in a video**: a green- or blue-screen phone, no VFX software needed.
 
-[看對照影片（21 秒）](docs/demo.mp4)
+![Left: original. Right: composited automatically by ClipUI (animated UI)](docs/demo.jpg)
 
-## 這是什麼
+[Watch the comparison video (21 s)](docs/demo.mp4)
 
-做 AI 影片的人常常需要「手機螢幕上顯示某個畫面」，但為了這一個功能去學 After Effects、Nuke 或 Blender 不划算。ClipUI 是一個給 AI agent 用的 skill：
+## What it is
 
-- **你只要給**：一段手機螢幕是綠幕或藍幕的影片，加上你要顯示的 UI（圖片或影片）。
-- **agent 會**：自動找出螢幕四角、逐格追蹤、去背、貼上 UI，保留手指遮擋和玻璃反光，再自己驗收、照報告一輪輪修正。
-- **你負責**：看成品，用一般的話說哪裡不對（「3 秒左右 UI 在抖」「不要反光」），agent 會照著調整。
+People making AI videos often need a phone screen to show something. Learning After Effects, Nuke or Blender just for that is not worth it. ClipUI is a skill for AI agents:
 
-ClipUI 只負責**追蹤與合成**，不負責設計 UI。
+- **You give it**: a clip of a phone whose screen is green or blue, plus the UI to show (an image or a video).
+- **The agent**:
+  - finds the screen corners and tracks them frame by frame;
+  - keys the screen and composites the UI, keeping finger occlusion and glass reflections;
+  - checks its own result and refines it round by round from an automatic QA report.
+- **You**: review the result and describe problems in plain words ("the UI shakes around 3 s", "no reflections"); the agent adjusts.
 
-## 支援的 AI agent
+ClipUI only **tracks and composites**. It does not design the UI.
 
-三家都使用同一份 `SKILL.md` 和同一組 Python 指令：
+## Supported AI agents
 
-| Agent | 安裝位置 | 狀態 |
+All three use the same `SKILL.md` and the same Python commands:
+
+| Agent | Install location | Status |
 |---|---|---|
-| Claude Code | `~/.claude/skills/clipui/` | 已驗證 |
-| Codex CLI | `~/.agents/skills/clipui/` | 格式相容，尚未實測 |
-| Antigravity（Gemini） | `~/.agents/skills/clipui/` | 格式相容，尚未實測 |
+| Claude Code | `~/.claude/skills/clipui/` | Verified |
+| Codex CLI | `~/.agents/skills/clipui/` | Same format, not yet tested end to end |
+| Antigravity (Gemini) | `~/.agents/skills/clipui/` | Same format, not yet tested end to end |
 
-## 安裝
+## Install
 
 ```
 git clone https://github.com/lazydog888/ClipUI ~/.agents/skills/clipui
 ```
 
-Claude Code 請改放到 `~/.claude/skills/clipui`。也可以只放一份，再用目錄連結（junction／symlink）掛到另一個位置。
+For Claude Code, clone into `~/.claude/skills/clipui` instead. You can also keep one copy and link it into the other location with a directory junction or symlink.
 
-第一次使用時，agent 會照 [references/run.md](references/run.md) 檢查環境：
-- **你已經有 Python 3.10+ 和 numpy、scipy、opencv** → 直接用，不另外安裝。
-- **有 Python 但缺套件** → 建一個 `.venv`，約 340 MB，不會動到你原本的 Python。
-- **沒有 Python 或 FFmpeg** → agent 會先問你同意，再安裝。
+On first use the agent checks the environment following [references/run.md](references/run.md):
+- **You already have Python 3.10+ with numpy, scipy and opencv** → used as is, nothing installed.
+- **Python is there but packages are missing** → a local `.venv` is created (about 340 MB); your existing Python is left untouched.
+- **No Python or no FFmpeg** → the agent asks you before installing.
 
-只用 CPU，不需要顯卡。
+CPU only; no graphics card needed.
 
-## 使用
+## Usage
 
-直接跟 agent 說，例如：
+Just tell your agent, for example:
 
-> 把 `ui.png` 合成到 `clip.mp4` 的手機螢幕上
+> Composite `ui.png` onto the phone screen in `clip.mp4`
 
-也可以自己下指令：
+Or run it yourself:
 
 ```
 python scripts/auto.py --plate clip.mp4 --ui ui.png --out-dir out/v1
 ```
 
-- **UI 可以是圖片，也可以是影片**（螢幕錄影、動態 UI）。
-  - 影片依時間和原片同步。
-  - UI 比原片短時，預設停在 UI 最後一格。
-  - `--ui-start 秒數`：換 UI 的起點。
-  - `--ui-end loop`：改成重播。
-- **輸出**：
-  - `candidate.mp4`：成品，含原片音軌。
-  - `review.mp4`：左原片、右成品，方便檢查。
-  - `report.md`：中文驗收報告，最後一行是下一輪的指令。
+- **The UI can be an image or a video** (a screen recording, an animated UI).
+  - A video UI is synced to the clip by time.
+  - If the UI is shorter than the clip, it holds its last frame by default.
+  - `--ui-start SECONDS`: change where the UI starts.
+  - `--ui-end loop`: loop it instead.
+- **Outputs**:
+  - `candidate.mp4`: the result, with the original audio.
+  - `review.mp4`: original on the left, result on the right, for checking.
+  - `report.md`: the QA report (in Traditional Chinese); its last line is the command for the next round.
 
-## 目前的限制（beta）
+## Limitations (beta)
 
-- 報告建議「交人工四角」的格段，目前還沒有內建標點工具（規劃中）。
-- 這些情況較難處理：
-  - 手機平放且半邊螢幕被反光洗白；
-  - 拇指把螢幕切成兩半；
-  - 失焦鏡頭的景深（UI 會比畫面銳利）；
-  - 被螢幕照綠的指腹。
-- 報告和 skill 說明目前是中文。
+- When the report suggests marking corners by hand, there is no built-in marking tool yet (planned).
+- These cases are still hard:
+  - a phone lying flat with half the screen washed out by a reflection;
+  - a thumb splitting the screen in two;
+  - depth of field in defocused shots (the UI stays sharper than the scene);
+  - fingertips lit green by the screen.
+- The QA reports and skill instructions are in Traditional Chinese for now.
 
-## 授權
+## License
 
-Copyright Framebound (lazydog888)。以下兩份授權任選一份適用（[LICENSE.md](LICENSE.md)）：
+Copyright Framebound (lazydog888). You may use ClipUI under either of two licenses ([LICENSE.md](LICENSE.md)):
 
-| 誰 | 適用條文 | 費用 |
+| Who | License | Cost |
 |---|---|---|
-| 個人用途、學生、非營利組織 | [PolyForm Noncommercial 1.0.0](LICENSE-NONCOMMERCIAL.md) | 免費 |
-| 員工與外包合計少於 100 人，**而且**上一年營收低於 100 萬美元的公司（包含一人接案、個人工作室） | [PolyForm Small Business 1.0.0](LICENSE-SMALL-BUSINESS.md) | 免費，可以商用 |
-| 超過上面規模的公司 | 兩份都不適用 | 需要另外取得商業授權 |
+| Personal use, students, noncommercial organizations | [PolyForm Noncommercial 1.0.0](LICENSE-NONCOMMERCIAL.md) | Free |
+| Companies with fewer than 100 people (employees and contractors) **and** less than USD 1,000,000 revenue in the prior tax year, including freelancers and one-person studios | [PolyForm Small Business 1.0.0](LICENSE-SMALL-BUSINESS.md) | Free, commercial use allowed |
+| Larger companies | Neither applies | A separate commercial license is required |
 
-- 營收門檻以 2019 年幣值計，隨美國物價指數調整。
-- 商業授權洽詢：請在 [Issues](https://github.com/lazydog888/ClipUI/issues) 開一則標題為「Commercial license」的留言。
-
----
-
-## English
-
-**ClipUI lets an AI agent composite your UI onto a green- or blue-screen phone in a video, with no VFX software.**
-
-- **You give it**: a clip of a phone whose screen is green or blue, plus the UI to show (an image or a video).
-- **The agent then**:
-  - finds and tracks the screen corners;
-  - keys the screen and composites the UI, keeping finger occlusion and glass reflections;
-  - checks its own result and refines it round by round from an automatic QA report.
-- **You**: review the result and describe problems in plain words; the agent adjusts.
-- **Scope**: ClipUI only tracks and composites. It does not design the UI.
-
-**Agents**: one shared `SKILL.md` works with Claude Code (`~/.claude/skills/clipui/`, verified), Codex CLI and Antigravity (`~/.agents/skills/clipui/`, same format, not yet tested end to end).
-
-**Install**: clone the repo into the skills folder.
-- If you already have Python 3.10+ with numpy, scipy and opencv, ClipUI uses it as is.
-- If packages are missing, it creates a local `.venv` (about 340 MB).
-- See [references/run.md](references/run.md). CPU only.
-
-**Usage**:
-- Tell your agent: "composite ui.png onto the phone in clip.mp4".
-- Or run: `python scripts/auto.py --plate clip.mp4 --ui ui.png --out-dir out/v1`.
-- A video UI is synced to the clip by time and holds its last frame by default. Use `--ui-start` to change where it starts and `--ui-end loop` to loop it.
-
-**Status**: beta. The QA reports and skill instructions are in Traditional Chinese.
-
-**License**: your choice of [PolyForm Noncommercial 1.0.0](LICENSE-NONCOMMERCIAL.md) or [PolyForm Small Business 1.0.0](LICENSE-SMALL-BUSINESS.md); see [LICENSE.md](LICENSE.md). Copyright Framebound (lazydog888).
-- Personal, student and noncommercial use: free.
-- Companies (including freelancers and one-person studios) with fewer than 100 people and less than USD 1,000,000 (2019, inflation-adjusted) revenue in the prior tax year: free, including commercial use.
-- Larger companies need a commercial license: open an [issue](https://github.com/lazydog888/ClipUI/issues) titled "Commercial license".
+- The revenue threshold is in 2019 dollars, adjusted for US inflation (CPI-U).
+- For a commercial license, open an [issue](https://github.com/lazydog888/ClipUI/issues) titled "Commercial license".
