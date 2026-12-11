@@ -41,7 +41,7 @@ FFmpeg 另外檢查：`ffmpeg -version` 印得出版本就好。沒有的話，�
 
 影片 UI（`auto.py --ui ui.mp4`）：依時間和原片同步（影格率不同照秒數換算）。UI 比原片短時停在最後一格，比原片長時多的不用。`--ui-start 秒數` 讓 UI 從原片第幾秒開始播（負數＝跳過 UI 開頭）；`--ui-end loop` 改成重播。實際的同步方式寫在 report.md 開頭，要轉告使用者。驗收用灰色代用 UI，所以 UI 的內容和動畫不影響四角與驗收。UI 影片的中文路徑 OpenCV 讀不到時，先複製到英數路徑。
 
-auto.py 產物：candidate.mp4（成品候選，含原片音軌）、review.mp4（左原片右結果）、report.md（中文報告與下一輪指令）、reference.png（種子幀四角）、track.json（可接下面的 --track）、qa.json（逐格驗收數值）。結果分三級：PASS_AUTO_QA（全片通過，仍需原速看過）、PASS_WITH_NOTES（通過，但列出幾格只消色或可能小跳動，請看一眼）、NEEDS_REVIEW（有格段待處理）。UI 方向：手機橫拿時自動轉 90°，看得到前鏡頭挖孔或瀏海時以那端為頂端；仍顛倒時加 --ui-turn 180（或 90／270）。
+auto.py 產物：candidate.mp4（成品候選，含原片音軌）、review.mp4（左原片右結果）、report.md（報告與下一輪指令；依系統語言，中文系統用中文、其他一律英文，可用 `--lang zh|en` 或環境變數 CLIPUI_LANG 固定）、reference.png（種子幀四角）、track.json（可接下面的 --track）、qa.json（逐格驗收數值）。結果分三級：PASS_AUTO_QA（全片通過，仍需原速看過）、PASS_WITH_NOTES（通過，但列出幾格只消色或可能小跳動，請看一眼）、NEEDS_REVIEW（有格段待處理）。UI 方向：手機橫拿時自動轉 90°，看得到前鏡頭挖孔或瀏海時以那端為頂端；仍顛倒時加 --ui-turn 180（或 90／270）。
 
 進階（手動指定路由）：
 

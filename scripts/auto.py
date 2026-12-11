@@ -2,7 +2,7 @@
 
 第一輪： python scripts/auto.py --plate 原片.mp4 --ui 畫面.png --out-dir v1
 下一輪： python scripts/auto.py --plate 原片.mp4 --ui 畫面.png --out-dir v2 --prev v1 --seeds 8,60
-每輪都產出 report.md（中文，含下一輪建議指令）、review.mp4（左原片／右結果）。
+每輪都產出 report.md（依系統語言：中文系統用中文，其他一律英文；含下一輪建議指令）、review.mp4（左原片／右結果）。
 加 --prev 時逐格保留驗收較好的版本，所以下一輪不會比上一輪差（以自動驗收指標而言）。
 """
 import argparse, json, os, re, subprocess, sys, threading, weakref
@@ -14,6 +14,7 @@ import phone_track as pt
 from plane_lock import plane_lock
 from compose_phone import blend, overfill
 from phone_ui import encode
+import report_lang
 
 STRONG = 100        # 色幕確定像素的門檻（G−max(R,B) 或 B−max(G,R)）
 LEAK_MAX = .003     # 手機範圍內露色幕面積比例上限（約 30×30 px 一塊；實拍 01–12 校正）
@@ -565,8 +566,9 @@ def ui_index(i, fps, ufps, n, start=0., end='hold'):
     k = max(int((i/fps-start)*ufps+1e-6), 0)
     return k % n if end == 'loop' else min(k, n-1)
 
-def load_ui(path, N, fps, long_side, start=0., end='hold'):
+def load_ui(path, N, fps, long_side, start=0., end='hold', lang=None):
     """UI 圖 → 每格同一張；UI 影片 → 每格取同一時間的那一格（相同的格共用陣列）。回傳 (每格的 UI, 給報告的同步說明)。
+    lang：同步說明的語言 'zh'／'en'；省略則依系統語言（report_lang.detect）。
     影片格縮到長邊不超過原片長邊：成品裡的螢幕不會比原片大，記憶體也和原片差不多。讀不到回傳 (None, None)。"""
     if path.suffix.lower() in IMAGE_EXT:
         ui = cv.imdecode(np.fromfile(path, np.uint8), cv.IMREAD_COLOR)
@@ -589,12 +591,20 @@ def load_ui(path, N, fps, long_side, start=0., end='hold'):
     have = sorted(got)
     U = [got[k] if k in got else got[max([g for g in have if g <= k] or have[:1])] for k in idx]
     dur, udur = N/fps, n/ufps; end_at = start+udur
-    note = [f'UI 是影片（{udur:.1f} 秒、{ufps:g} fps），已依時間和原片（{dur:.1f} 秒、{fps:g} fps）同步：UI 從原片第 {start:g} 秒開始播']
-    if start > 0: note.append(f'原片前 {start:g} 秒先停在 UI 第一格')
-    if start < 0: note.append(f'UI 前 {-start:g} 秒跳過')
-    if end_at < dur: note.append(f'原片最後 {dur-end_at:.1f} 秒' + ('從頭重播 UI' if end == 'loop' else '停在 UI 最後一格'))
-    if end_at > dur: note.append(f'UI 最後 {end_at-dur:.1f} 秒用不到')
-    return U, '，'.join(note)+'。要換起點加 `--ui-start 秒數`（可為負，表示跳過 UI 開頭），要重播加 `--ui-end loop`。'
+    zh = (lang or report_lang.detect()) == 'zh'
+    if zh:
+        note = [f'UI 是影片（{udur:.1f} 秒、{ufps:g} fps），已依時間和原片（{dur:.1f} 秒、{fps:g} fps）同步：UI 從原片第 {start:g} 秒開始播']
+        if start > 0: note.append(f'原片前 {start:g} 秒先停在 UI 第一格')
+        if start < 0: note.append(f'UI 前 {-start:g} 秒跳過')
+        if end_at < dur: note.append(f'原片最後 {dur-end_at:.1f} 秒' + ('從頭重播 UI' if end == 'loop' else '停在 UI 最後一格'))
+        if end_at > dur: note.append(f'UI 最後 {end_at-dur:.1f} 秒用不到')
+        return U, '，'.join(note)+'。要換起點加 `--ui-start 秒數`（可為負，表示跳過 UI 開頭），要重播加 `--ui-end loop`。'
+    note = [f'The UI is a video ({udur:.1f} s, {ufps:g} fps), synced to the plate ({dur:.1f} s, {fps:g} fps) by time: the UI starts {start:g} s into the plate']
+    if start > 0: note.append(f'the plate holds the first UI frame for its first {start:g} s')
+    if start < 0: note.append(f'the first {-start:g} s of the UI are skipped')
+    if end_at < dur: note.append(f'for the last {dur-end_at:.1f} s of the plate the UI ' + ('loops from the start' if end == 'loop' else 'holds its last frame'))
+    if end_at > dur: note.append(f'the last {end_at-dur:.1f} s of the UI go unused')
+    return U, '; '.join(note)+'. To change where the UI starts, add `--ui-start SECONDS` (negative skips the start of the UI); to loop it, add `--ui-end loop`.'
 
 def orient(q, ui):
     """UI 與螢幕長邊方向不同（直式 UI、手機橫拿）時把 UI 轉 90°：預設手機頂端朝左（逆時針轉）。"""
@@ -777,7 +787,9 @@ def main():
     p.add_argument('--ui-turn', type=int, choices=[0, 90, 180, 270], default=0, help='UI 方向不對時再轉幾度（逆時針）')
     p.add_argument('--ui-start', type=float, default=0., help='UI 影片從原片第幾秒開始播（預設 0；負數＝跳過 UI 開頭幾秒）')
     p.add_argument('--ui-end', choices=['hold', 'loop'], default='hold', help='UI 影片比原片短時：hold＝停在最後一格（預設）、loop＝重播')
+    p.add_argument('--lang', choices=report_lang.CHOICES, default='auto', help='report.md 的語言（選用）：auto＝依系統語言（預設；中文系統用中文，其他一律英文）、zh、en；也可用環境變數 CLIPUI_LANG')
     a = p.parse_args()
+    lang = report_lang.detect(a.lang)                # report.md 與同步說明的語言：'zh' 或 'en'
     if a.out_dir.exists(): p.error('輸出資料夾已存在，請換一個新名字（舊版本會保留）')
     cap = cv.VideoCapture(str(a.plate)); fps = cap.get(cv.CAP_PROP_FPS); F = []
     while True:
@@ -787,7 +799,7 @@ def main():
     cap.release()
     if not F or fps <= 0: p.error(f'讀不到影片：{a.plate}（中文路徑讀不到時，先複製到英數路徑）')
     h, w = F[0].shape[:2]; N = len(F)
-    U, ui_note = load_ui(a.ui, N, fps, max(h, w), a.ui_start, a.ui_end)   # U[i]＝第 i 格要貼的 UI
+    U, ui_note = load_ui(a.ui, N, fps, max(h, w), a.ui_start, a.ui_end, lang)   # U[i]＝第 i 格要貼的 UI
     if U is None: p.error(f'讀不到 UI：{a.ui}（圖用 PNG/JPG；影片的中文路徑讀不到時，先複製到英數路徑）')
     ui = U[0]                                         # 方向判斷只看長寬（影片每格同尺寸）
     # Candidates are judged with a plain grey stand-in UI, so a UI that itself contains green (or blue) is never
@@ -1144,51 +1156,93 @@ def main():
                     '[0:v][1:v]hstack,scale=-2:720', '-map', '1:a?', '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p',
                     str(a.out_dir/'review.mp4')], check=True)
 
-    t = lambda i: f'{i}（{i/fps:.1f}s）'
-    color = '綠' if key == 'green' else '藍'
+    zh = lang == 'zh'
+    L = lambda c, e: c if zh else e                    # 報告字串：中文 c、英文 e
+    t = lambda i: f'{i}（{i/fps:.1f}s）' if zh else f'{i} ({i/fps:.1f}s)'
+    color = L('綠' if key == 'green' else '藍', key)
+    rng = lambda r: ', '.join(f'{ra}–{rb}' if ra != rb else str(ra) for ra, rb in r)
+    paren = lambda x: L(f'（{x}）', f' ({x})')
+    fr = lambda n: f'{n} frame' if n == 1 else f'{n} frames'   # English only
     m = re.fullmatch(r'(.*)_r(\d+)', a.out_dir.name)
     nxt = a.out_dir.with_name(f'{m[1]}_r{int(m[2])+1}' if m else f'{a.out_dir.name}_r2')
-    rep = [f'# 手機螢幕合成報告：{a.plate.name}', '',
-         f'- 結果：**{ {"PASS_AUTO_QA": "全片通過自動驗收", "PASS_WITH_NOTES": "通過自動驗收，另有下列格子請原速看一眼", "NEEDS_REVIEW": "有格段需要處理"}[verdict] }**',
-         f'- 色幕：{color}，{N} 格，{fps:g} fps，{w}×{h}',
+    n_fill = sum(x.startswith(("detect", "extrapolate", "interpolate")) for x in source)
+    n_marker = sum(x.startswith("marker") for x in source)
+    n_despill = sum("despill" in x for x in source); n_glare = sum("glare" in x for x in source); n_fast = sum("fast" in x for x in source)
+    verdict_text = L({"PASS_AUTO_QA": "全片通過自動驗收", "PASS_WITH_NOTES": "通過自動驗收，另有下列格子請原速看一眼", "NEEDS_REVIEW": "有格段需要處理"},
+                     {"PASS_AUTO_QA": "The whole shot passed automatic QA", "PASS_WITH_NOTES": "Passed automatic QA; watch the frames listed below at full speed",
+                      "NEEDS_REVIEW": "Some frame ranges need work"})[verdict]
+    seeds_txt = ", ".join(map(str, sorted(seeds_q)))
+    rep = [L(f'# 手機螢幕合成報告：{a.plate.name}', f'# Phone screen composite report: {a.plate.name}'), '',
+         L(f'- 結果：**{verdict_text}**', f'- Result: **{verdict_text}**'),
+         L(f'- 色幕：{color}，{N} 格，{fps:g} fps，{w}×{h}', f'- Screen key: {color}, {N} frames, {fps:g} fps, {w}×{h}'),
          *([f'- {ui_note}'] if ui_note else []),
-         f'- 種子幀：{", ".join(map(str, sorted(seeds_q)))}（四角畫在 reference.png，請先確認紅框貼著螢幕）',
-         f'- 貼上 UI：{status.count("tracked")} 格（其中 {sum(x.startswith(("detect", "extrapolate", "interpolate")) for x in source)} 格由偵測／前後格補位、{sum(x.startswith("marker") for x in source)} 格由定位標記帶入、{sum("despill" in x for x in source)} 格去溢色、{sum("glare" in x for x in source)} 格反光處理、{sum("fast" in x for x in source)} 格快速甩動）',
-         f'- 只消色（螢幕壓暗、沒貼 UI）：{len(matte_frames)} 格',
-         f'- 盡力版（前後都通過、中間 1–4 格沒過驗收：照樣貼 UI，不壓黑）：{len(effort_frames)} 格' + (f'（{", ".join(f"{ra}–{rb}" if ra != rb else str(ra) for ra, rb in runs(effort_frames, gap=1))}）' if effort_frames else ''),
-         f'- 可能小跳動（每項驗收都過，但和前後格不連貫）：{len(pops)} 格' + (f'（{", ".join(map(str, pops))}）' if pops else ''),
-         f'- UI 相對螢幕的滑動（UI 邊到綠幕真實邊的距離逐格變化）：中位數 {slide_stats["median"]} px、p95 {slide_stats["p95"]} px；超過 {SLIDE_MAX:g} px 的格子 {len(slid)} 格' + (f'（{", ".join(f"{ra}–{rb}" if ra != rb else str(ra) for ra, rb in runs(slid, gap=1))}）' if slid else ''),
-         f'- 看不到螢幕、保留原片：{status.count("hold")} 格', '']
-    if prev: rep += [f'- 和上一輪 {a.prev} 合併：{sum(x.startswith("prev") for x in source)} 格沿用上一輪', '']
+         L(f'- 種子幀：{seeds_txt}（四角畫在 reference.png，請先確認紅框貼著螢幕）',
+           f'- Seed frames: {seeds_txt} (corners drawn in reference.png; first check that the red outline hugs the screen)'),
+         L(f'- 貼上 UI：{status.count("tracked")} 格（其中 {n_fill} 格由偵測／前後格補位、{n_marker} 格由定位標記帶入、{n_despill} 格去溢色、{n_glare} 格反光處理、{n_fast} 格快速甩動）',
+           f'- UI composited: {fr(status.count("tracked"))} ({n_fill} filled in by detection or neighbouring frames, {n_marker} carried over by tracking markers, '
+           f'{n_despill} despilled, {n_glare} with glare handling, {n_fast} fast whip pans)'),
+         L(f'- 只消色（螢幕壓暗、沒貼 UI）：{len(matte_frames)} 格', f'- Matte only (screen darkened, no UI): {fr(len(matte_frames))}'),
+         L(f'- 盡力版（前後都通過、中間 1–4 格沒過驗收：照樣貼 UI，不壓黑）：{len(effort_frames)} 格',
+           f'- Best effort (1–4 failing frames between passing ones; UI still composited, not darkened): {fr(len(effort_frames))}')
+           + (paren(rng(runs(effort_frames, gap=1))) if effort_frames else ''),
+         L(f'- 可能小跳動（每項驗收都過，但和前後格不連貫）：{len(pops)} 格',
+           f'- Possible small jumps (pass every QA check but do not match the neighbouring frames): {fr(len(pops))}')
+           + (paren(", ".join(map(str, pops))) if pops else ''),
+         L(f'- UI 相對螢幕的滑動（UI 邊到綠幕真實邊的距離逐格變化）：中位數 {slide_stats["median"]} px、p95 {slide_stats["p95"]} px；超過 {SLIDE_MAX:g} px 的格子 {len(slid)} 格',
+           f'- UI sliding on the screen (frame-to-frame change in the distance from the UI edge to the real screen edge): median {slide_stats["median"]} px, '
+           f'p95 {slide_stats["p95"]} px; frames over {SLIDE_MAX:g} px: {len(slid)}')
+           + (paren(rng(runs(slid, gap=1))) if slid else ''),
+         L(f'- 看不到螢幕、保留原片：{status.count("hold")} 格', f'- Screen not visible, plate kept as is: {fr(status.count("hold"))}'), '']
+    if prev: rep += [L(f'- 和上一輪 {a.prev} 合併：{sum(x.startswith("prev") for x in source)} 格沿用上一輪',
+                       f'- Merged with the previous round {a.prev}: {fr(sum(x.startswith("prev") for x in source))} kept from the previous round'), '']
     if final_bad:
-        rep += ['## 最終成品複驗沒過', '', f'這些格子用灰色代用 UI 驗收通過，但換成真 UI、做完收尾後，實際像素有漏色或畫錯位置：{", ".join(f"{ra}–{rb}" for ra, rb in runs(final_bad, gap=1))}。請看 review.mp4 的這幾格。', '']
+        bad = ", ".join(f"{ra}–{rb}" for ra, rb in runs(final_bad, gap=1))
+        rep += [L('## 最終成品複驗沒過', '## Final render failed the recheck'), '',
+                L(f'這些格子用灰色代用 UI 驗收通過，但換成真 UI、做完收尾後，實際像素有漏色或畫錯位置：{bad}。請看 review.mp4 的這幾格。',
+                  f'These frames passed QA with the grey stand-in UI, but after the real UI and the finishing passes the actual pixels leak key colour '
+                  f'or land in the wrong place: {bad}. Check these frames in review.mp4.'), '']
     new_seeds = []
     if matte_frames:
-        rep += ['## 只消色或待處理的格段', '', '原速看 review.mp4：手機翻面、甩動模糊、進出畫面的短暫幾格壓暗通常看不出來；如果這段需要清楚的 UI，就照建議處理。', '',
-              '| 格段 | 狀況 | 建議 |', '|---|---|---|']
+        rep += [L('## 只消色或待處理的格段', '## Matte-only or unresolved ranges'), '',
+                L('原速看 review.mp4：手機翻面、甩動模糊、進出畫面的短暫幾格壓暗通常看不出來；如果這段需要清楚的 UI，就照建議處理。',
+                  'Watch review.mp4 at full speed: a few darkened frames while the phone flips, blurs in a whip pan, or enters or leaves the frame '
+                  'are usually invisible. If a range needs a clear UI, follow the suggestion.'), '',
+                L('| 格段 | 狀況 | 建議 |', '| Frames | Issue | Suggestion |'), '|---|---|---|']
         for ra, rb in runs(matte_frames):
-            why = '連消色都壓不掉色幕' if any(i in flagged for i in range(ra, rb+1)) else                 f'找不到通過驗收的四角，只消色（{rb-ra+1} 格{"，太長，算未完成" if rb-ra >= 4 else ""}）'
+            n = rb-ra+1
+            why = L('連消色都壓不掉色幕', 'Key colour still shows even with matte only') if any(i in flagged for i in range(ra, rb+1)) else \
+                L(f'找不到通過驗收的四角，只消色（{n} 格{"，太長，算未完成" if rb-ra >= 4 else ""}）',
+                  f'No corners passed QA, so matte only ({fr(n)}{"; too long, counts as unfinished" if rb-ra >= 4 else ""})')
             cand = [i for i in range(ra, rb+1) if i not in seeds_q and screen_quad(F[i], key)]
             if any(ra-2 <= s <= rb+2 for s in seeds_q):
-                fix = '這段已加過種子，自動無法再改善：要 UI 就交人工四角／遮罩'
+                fix = L('這段已加過種子，自動無法再改善：要 UI 就交人工四角／遮罩',
+                        'Seeds were already added here and automation cannot improve it further: for a UI, hand it over for manual corners or a mask')
             elif cand:
-                pick = cand[len(cand)//2]; new_seeds.append(pick); fix = f'加種子幀重追（建議第 {pick} 格）'
+                pick = cand[len(cand)//2]; new_seeds.append(pick)
+                fix = L(f'加種子幀重追（建議第 {pick} 格）', f'Add a seed frame and retrack (suggested: frame {pick})')
             else:
-                fix = '這段沒有完整螢幕可當種子：要 UI 就交人工四角／遮罩'
+                fix = L('這段沒有完整螢幕可當種子：要 UI 就交人工四角／遮罩',
+                        'No full screen in this range to use as a seed: for a UI, hand it over for manual corners or a mask')
             rep.append(f'| {t(ra)} – {t(rb)} | {why} | {fix} |')
         rep.append('')
-    ui_flags = (f' --ui-turn {a.ui_turn}' if a.ui_turn else '')+(f' --ui-start {a.ui_start:g}' if a.ui_start else '')+(f' --ui-end {a.ui_end}' if a.ui_end != 'hold' else '')
-    rep += ['## 下一輪', '']
+    ui_flags = (f' --ui-turn {a.ui_turn}' if a.ui_turn else '')+(f' --ui-start {a.ui_start:g}' if a.ui_start else '')+(f' --ui-end {a.ui_end}' if a.ui_end != 'hold' else '')+(f' --lang {a.lang}' if a.lang != 'auto' else '')
+    rep += [L('## 下一輪', '## Next round'), '']
     if new_seeds:
         seeds = ','.join(map(str, sorted(set(seeds_q) | set(new_seeds))))
-        rep += ['加入建議的種子幀，並保留這一輪較好的格：', '', '```',
+        rep += [L('加入建議的種子幀，並保留這一輪較好的格：', 'Add the suggested seed frames and keep the better frames from this round:'), '', '```',
               f'python scripts/auto.py --plate "{a.plate}" --ui "{a.ui}" --out-dir "{nxt}" --prev "{a.out_dir}" --seeds {seeds}' + ui_flags,
               '```', '']
-    rep += ['其他狀況（看 review.mp4 後依現象選用，都沿用這一輪的 track.json）：', '',
-          f'- 手指泛{"綠" if key == "green" else "藍"}或邊緣鋸齒：`python scripts/phone_ui.py run --request "手指泛{"綠" if key == "green" else "藍"}又有鋸齒" --plate "{a.plate}" --track "{a.out_dir}/track.json" --ui "{a.ui}" --key {key} --out-dir \"{a.out_dir}_hand\"`',
-          f'- 螢幕邊緣漏色：把上面的 --request 換成 "螢幕邊緣漏{"綠" if key == "green" else "藍"}光"',
-          '- UI 方向不對（橫拿時上下顛倒）：同一行指令加 `--ui-turn 180`（或 90／270）', '- 自動修不好的格段：照表中格號交給人工（剪輯軟體的四角定位或遮罩）', '',
-          '自動驗收看「露色幕」「UI 是否蓋在螢幕上」和「UI 相對螢幕的滑動」，看不出反光、遮擋、景深是否自然；最後一定要看 review.mp4。']
+    hand_req = L(f'手指泛{color}又有鋸齒', f'{key} fingers and jagged edges')
+    edge_req = L(f'螢幕邊緣漏{color}光', f'{key} leak at the screen edge')
+    rep += [L('其他狀況（看 review.mp4 後依現象選用，都沿用這一輪的 track.json）：', 'Other issues (pick by what you see in review.mp4; all of these reuse this round\'s track.json):'), '',
+          L(f'- 手指泛{color}或邊緣鋸齒：', f'- {key.capitalize()} spill on fingers, or jagged edges: ')
+          + f'`python scripts/phone_ui.py run --request "{hand_req}" --plate "{a.plate}" --track "{a.out_dir}/track.json" --ui "{a.ui}" --key {key} --out-dir \"{a.out_dir}_hand\"`',
+          L(f'- 螢幕邊緣漏色：把上面的 --request 換成 "{edge_req}"', f'- Key leaking at the screen edge: change --request above to "{edge_req}"'),
+          L('- UI 方向不對（橫拿時上下顛倒）：同一行指令加 `--ui-turn 180`（或 90／270）', '- UI facing the wrong way (upside down when the phone is held sideways): add `--ui-turn 180` (or 90/270) to the same command'),
+          L('- 自動修不好的格段：照表中格號交給人工（剪輯軟體的四角定位或遮罩）', '- Ranges automation cannot fix: hand the frame numbers in the table over for manual work (corner pinning or masks in your editor)'), '',
+          L('自動驗收看「露色幕」「UI 是否蓋在螢幕上」和「UI 相對螢幕的滑動」，看不出反光、遮擋、景深是否自然；最後一定要看 review.mp4。',
+            'Automatic QA checks for exposed key colour, whether the UI covers the screen, and how much the UI slides on the screen. '
+            'It cannot tell whether reflections, occlusion and depth of field look natural, so always watch review.mp4 before you finish.')]
     (a.out_dir/'report.md').write_text('\n'.join(rep), encoding='utf-8')
     print(json.dumps(dict(status=verdict, key=key, seeds=sorted(seeds_q), matte_only_ranges=runs(matte_frames), best_effort_ranges=runs(effort_frames, gap=1), possible_jumps=pops, slide=slide_stats, slide_frames=runs(slid, gap=1),
                           flagged_ranges=runs(flagged), final_recheck_failed=runs(final_bad, gap=1), report=str(a.out_dir/'report.md'), ui_sync=ui_note,
