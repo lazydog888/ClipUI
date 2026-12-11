@@ -1,6 +1,6 @@
 ---
 name: clipui
-description: ClipUI. Composite a planar phone UI (image or video) onto a green- or blue-screen phone in a video without pro software, then improve it round by round from an automatic Chinese QA report; also diagnose and preview targeted fixes for drifting UI, screen-key leaks, same-color background, green or blue hand spill, jagged hand mattes, and partial visibility. Use for phone-screen replacement and shot QA; not for generic video retouching or designing the UI.
+description: ClipUI. Composite a planar phone UI (image or video) onto a green- or blue-screen phone in a video without pro software, then improve it round by round from an automatic QA report (Chinese on a Chinese system, English otherwise); also diagnose and preview targeted fixes for drifting UI, screen-key leaks, same-color background, green or blue hand spill, jagged hand mattes, and partial visibility. Use for phone-screen replacement and shot QA; not for generic video retouching or designing the UI.
 ---
 
 # ClipUI：手機 UI 合成與驗收 v0.14 beta
@@ -17,12 +17,12 @@ description: ClipUI. Composite a planar phone UI (image or video) onto a green- 
    `python scripts/auto.py --plate 原片.mp4 --ui 畫面.png --out-dir 輸出/v1`
    自動判斷綠／藍幕、在每段「看得到螢幕」的片段各挑一格最完整的當種子幀並前後追蹤；看不到螢幕（翻面、出畫）的格子不貼 UI。
    UI 可以是圖，也可以是影片（螢幕錄影、動態 UI）。影片會依時間和原片同步；UI 比原片短時，預設停在 UI 最後一格。可以調整：`--ui-start 秒數` 換起點（負數＝跳過 UI 開頭），`--ui-end loop` 改成重播。
-2. **看三樣東西**：`reference.png`（紅框有沒有貼著螢幕）、`review.mp4`（左原片、右結果，原速看）、`report.md`（中文，列出自動驗收沒過的格段和原因）。
+2. **看三樣東西**：`reference.png`（紅框有沒有貼著螢幕）、`review.mp4`（左原片、右結果，原速看）、`report.md`（依系統語言為中文或英文，列出自動驗收沒過的格段和原因）。
 3. **下一輪**：照 `report.md` 最後的指令跑。它會加入建議的種子幀，並用 `--prev` 逐格保留驗收較好的那一版，所以不會越修越糟。重複到報告沒有問題段，或剩下的段落標明「自動無法再改善」為止。
 4. 自動驗收只抓「露出綠／藍」和「UI 沒蓋在螢幕上（位置跑掉或被手擋住）」；UI 小幅滑動、反光、手指邊緣是否自然要人看。手指泛色、鋸齒、漏色再用下面的進階路由，沿用該輪的 `track.json`。
 5. 自動修不好的格段（螢幕出框、整面反光、被手完全擋住）：照報告格號交給人工四角或剪掉，不要反覆重跑。
 
-給使用者回報時：用中文說每段是可用、待覆核或沿用上一輪，附 `review.mp4`。UI 是影片時，`report.md` 開頭有一行同步說明，第一次交付就要主動轉告使用者（例如「UI 6 秒、原片 8 秒，最後 2 秒停在 UI 最後一格」），並說明可以換起點或改成重播。`PASS_WITH_NOTES` 要列出那幾格請使用者看；`NEEDS_REVIEW` 不能說成完成。手機橫拿時 UI 會自動轉 90°；看得到前鏡頭挖孔或瀏海時，以那端為頂端。方向仍不對時加 `--ui-turn 180`。
+給使用者回報時：用使用者的語言（和你對話用的語言）說每段是可用、待覆核或沿用上一輪，附 `review.mp4`。UI 是影片時，`report.md` 開頭有一行同步說明，第一次交付就要主動轉告使用者（例如「UI 6 秒、原片 8 秒，最後 2 秒停在 UI 最後一格」），並說明可以換起點或改成重播。`PASS_WITH_NOTES` 要列出那幾格請使用者看；`NEEDS_REVIEW` 不能說成完成。手機橫拿時 UI 會自動轉 90°；看得到前鏡頭挖孔或瀏海時，以那端為頂端。方向仍不對時加 `--ui-turn 180`。
 
 ## 進階：從使用者的描述選路
 

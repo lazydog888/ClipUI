@@ -225,9 +225,20 @@ class V14(unittest.TestCase):
             p=Path(d)/'ui.mp4'; vw=cv.VideoWriter(str(p),cv.VideoWriter_fourcc(*'mp4v'),30,(64,128))
             for k in range(30): vw.write(np.full((128,64,3),k*8,np.uint8))
             vw.release()
-            U,note=auto.load_ui(p,48,24,100)              # 1 s of UI on a 2 s plate, long side capped at 100
+            U,note=auto.load_ui(p,48,24,100,lang='zh')    # 1 s of UI on a 2 s plate, long side capped at 100
             self.assertEqual(len(U),48); self.assertEqual(U[0].shape,(100,50,3))
             self.assertLess(abs(int(U[12].mean())-15*8),6); self.assertIs(U[40],U[47])   # time-synced, then held
             self.assertIn('停在 UI 最後一格',note)
+            self.assertIn('holds its last frame',auto.load_ui(p,48,24,100,lang='en')[1])
+
+class ReportLanguage(unittest.TestCase):
+    def test_chinese_system_gets_chinese_everything_else_english(self):
+        from report_lang import detect
+        for env,want in [({'LANG':'zh_TW.UTF-8'},'zh'),({'LANG':'zh_CN.UTF-8'},'zh'),({'LC_ALL':'zh_HK.UTF-8','LANG':'en_US.UTF-8'},'zh'),
+                         ({'LANGUAGE':'zh_TW:en','LANG':'en_US.UTF-8'},'zh'),({'LANG':'en_US.UTF-8'},'en'),({'LANG':'ja_JP.UTF-8'},'en'),
+                         ({'LANG':'C.UTF-8','LC_ALL':'POSIX','LANGUAGE':'fr'},'en'),({'CLIPUI_LANG':'en','LANG':'zh_TW.UTF-8'},'en'),
+                         ({'CLIPUI_LANG':'zh','LANG':'de_DE.UTF-8'},'zh')]:
+            self.assertEqual(detect(env=env),want,env)
+        self.assertEqual(detect('en',env={'LANG':'zh_TW.UTF-8'}),'en'); self.assertEqual(detect('zh',env={'LANG':'en_US'}),'zh')
 
 if __name__=='__main__': unittest.main()
