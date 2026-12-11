@@ -67,7 +67,7 @@ python scripts/auto.py --plate clip.mp4 --ui ui.png --out-dir out/v1
   - `candidate.mp4`: the result, with the original audio.
   - `review.mp4`: original on the left, result on the right, for checking.
   - `report.md`: the QA report; its last line is the command for the next round.
-    - The report follows your system language: Chinese on a Chinese system (Traditional or Simplified locale), English on every other.
+    - The report, `--help` and error messages follow your system language: Chinese on a Chinese system (Traditional or Simplified locale), English on every other.
     - Optional: force a language with `--lang en` or `--lang zh`, or the environment variable `CLIPUI_LANG=en`.
 
 ## Limitations (beta)

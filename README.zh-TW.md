@@ -64,7 +64,7 @@ python scripts/auto.py --plate clip.mp4 --ui ui.png --out-dir out/v1
   - `candidate.mp4`：成品，含原片音軌。
   - `review.mp4`：左原片、右成品，方便檢查。
   - `report.md`：驗收報告，最後一行是下一輪的指令。
-    - 報告語言依系統語言：中文系統（繁中或簡中 locale）用中文，其他語言一律英文。
+    - 報告、`--help` 和錯誤訊息都依系統語言：中文系統（繁中或簡中 locale）用中文，其他語言一律英文。
     - 選用：要固定語言可加 `--lang zh` 或 `--lang en`，或設環境變數 `CLIPUI_LANG=zh`。
 
 ## 目前的限制（beta）

@@ -776,31 +776,53 @@ def despill(img, key, region):
     o[..., c] = np.where(region, np.minimum(o[..., c], cap), o[..., c])
     return o
 
+DOC_EN = """One-step phone screen composite + automatic QA + round-by-round fixes.
+
+First round: python scripts/auto.py --plate plate.mp4 --ui screen.png --out-dir v1
+Next round:  python scripts/auto.py --plate plate.mp4 --ui screen.png --out-dir v2 --prev v1 --seeds 8,60
+Every round writes report.md (Chinese on a Chinese system, English otherwise; ends with the suggested next command)
+and review.mp4 (plate on the left, result on the right).
+With --prev, each frame keeps whichever version passed QA better, so a round never gets worse than the last
+(by the automatic QA measures).
+"""
+
 def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--plate', type=Path, required=True, help='未貼 UI 的原片')
-    p.add_argument('--ui', type=Path, required=True, help='要貼上的 UI：圖（PNG/JPG）或影片（依時間和原片同步）')
-    p.add_argument('--out-dir', type=Path, required=True, help='新的輸出資料夾（不可已存在）')
-    p.add_argument('--key', choices=['green', 'blue'], help='原片色幕顏色；省略則自動判斷')
-    p.add_argument('--seeds', help='指定種子幀，逗號分隔（從 0 算），例如 8,60')
-    p.add_argument('--prev', type=Path, help='上一輪輸出資料夾：逐格保留較好的版本')
-    p.add_argument('--ui-turn', type=int, choices=[0, 90, 180, 270], default=0, help='UI 方向不對時再轉幾度（逆時針）')
-    p.add_argument('--ui-start', type=float, default=0., help='UI 影片從原片第幾秒開始播（預設 0；負數＝跳過 UI 開頭幾秒）')
-    p.add_argument('--ui-end', choices=['hold', 'loop'], default='hold', help='UI 影片比原片短時：hold＝停在最後一格（預設）、loop＝重播')
-    p.add_argument('--lang', choices=report_lang.CHOICES, default='auto', help='report.md 的語言（選用）：auto＝依系統語言（預設；中文系統用中文，其他一律英文）、zh、en；也可用環境變數 CLIPUI_LANG')
+    # --help 和錯誤訊息也依系統語言：先單獨讀 --lang，再建完整的參數說明
+    pre = argparse.ArgumentParser(add_help=False); pre.add_argument('--lang', choices=report_lang.CHOICES, default='auto')
+    lang = report_lang.detect(pre.parse_known_args()[0].lang)   # 'zh' 或 'en'：report.md、同步說明、--help、錯誤訊息
+    L = lambda c, e: c if lang == 'zh' else e
+    p = argparse.ArgumentParser(description=L(__doc__, DOC_EN), formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--plate', type=Path, required=True, help=L('未貼 UI 的原片', 'the plate (the clip before the UI is composited)'))
+    p.add_argument('--ui', type=Path, required=True, help=L('要貼上的 UI：圖（PNG/JPG）或影片（依時間和原片同步）',
+                                                            'the UI to composite: an image (PNG/JPG) or a video (synced to the plate by time)'))
+    p.add_argument('--out-dir', type=Path, required=True, help=L('新的輸出資料夾（不可已存在）', 'a new output folder (must not exist yet)'))
+    p.add_argument('--key', choices=['green', 'blue'], help=L('原片色幕顏色；省略則自動判斷', 'screen key colour of the plate; detected automatically if omitted'))
+    p.add_argument('--seeds', help=L('指定種子幀，逗號分隔（從 0 算），例如 8,60', 'seed frames, comma separated and counted from 0, e.g. 8,60'))
+    p.add_argument('--prev', type=Path, help=L('上一輪輸出資料夾：逐格保留較好的版本', "the previous round's output folder: keeps the better version frame by frame"))
+    p.add_argument('--ui-turn', type=int, choices=[0, 90, 180, 270], default=0, help=L('UI 方向不對時再轉幾度（逆時針）',
+                                                                                       'extra rotation in degrees, counter-clockwise, when the UI faces the wrong way'))
+    p.add_argument('--ui-start', type=float, default=0., help=L('UI 影片從原片第幾秒開始播（預設 0；負數＝跳過 UI 開頭幾秒）',
+                                                                'second of the plate at which a UI video starts (default 0; negative skips the start of the UI)'))
+    p.add_argument('--ui-end', choices=['hold', 'loop'], default='hold', help=L('UI 影片比原片短時：hold＝停在最後一格（預設）、loop＝重播',
+                                                                                'when a UI video is shorter than the plate: hold = keep its last frame (default), loop = play it again'))
+    p.add_argument('--lang', choices=report_lang.CHOICES, default='auto',
+                   help=L('report.md、--help 和錯誤訊息的語言（選用）：auto＝依系統語言（預設；中文系統用中文，其他一律英文）、zh、en；也可用環境變數 CLIPUI_LANG',
+                          'language of report.md, --help and error messages (optional): auto = follow the system language '
+                          '(default; Chinese on a Chinese system, English otherwise), zh, en; or set CLIPUI_LANG'))
     a = p.parse_args()
-    lang = report_lang.detect(a.lang)                # report.md 與同步說明的語言：'zh' 或 'en'
-    if a.out_dir.exists(): p.error('輸出資料夾已存在，請換一個新名字（舊版本會保留）')
+    if a.out_dir.exists(): p.error(L('輸出資料夾已存在，請換一個新名字（舊版本會保留）', 'the output folder already exists; pick a new name (earlier versions are kept)'))
     cap = cv.VideoCapture(str(a.plate)); fps = cap.get(cv.CAP_PROP_FPS); F = []
     while True:
         ok, f = cap.read()
         if not ok: break
         F.append(f)
     cap.release()
-    if not F or fps <= 0: p.error(f'讀不到影片：{a.plate}（中文路徑讀不到時，先複製到英數路徑）')
+    if not F or fps <= 0: p.error(L(f'讀不到影片：{a.plate}（中文路徑讀不到時，先複製到英數路徑）',
+                                          f'cannot read the video: {a.plate} (if the path has non-ASCII characters, copy it to a plain ASCII path first)'))
     h, w = F[0].shape[:2]; N = len(F)
     U, ui_note = load_ui(a.ui, N, fps, max(h, w), a.ui_start, a.ui_end, lang)   # U[i]＝第 i 格要貼的 UI
-    if U is None: p.error(f'讀不到 UI：{a.ui}（圖用 PNG/JPG；影片的中文路徑讀不到時，先複製到英數路徑）')
+    if U is None: p.error(L(f'讀不到 UI：{a.ui}（圖用 PNG/JPG；影片的中文路徑讀不到時，先複製到英數路徑）',
+                                  f'cannot read the UI: {a.ui} (use PNG/JPG for images; if a video path has non-ASCII characters, copy it to a plain ASCII path first)'))
     ui = U[0]                                         # 方向判斷只看長寬（影片每格同尺寸）
     # Candidates are judged with a plain grey stand-in UI, so a UI that itself contains green (or blue) is never
     # mistaken for leaking key; the real UI is only used for the final render.
@@ -812,15 +834,16 @@ def main():
     area = np.array([int((sig(f, key) > S(f, key)).sum()) for f in F])
     full = [i for i in range(0, N, 2) if (r := screen_quad(F[i], key))]
     ref_area = float(np.median(area[full])) if full else float(area.max())
-    if ref_area < .01*h*w: p.error(f'整支影片找不到{"綠" if key == "green" else "藍"}幕，請確認 --key')
+    if ref_area < .01*h*w: p.error(L(f'整支影片找不到{"綠" if key == "green" else "藍"}幕，請確認 --key', f'no {key} screen found anywhere in the clip; check --key'))
     visible = area > .05*ref_area
 
     # 2. 種子幀：使用者指定 + 每個可見段自動挑一格最完整的
     seeds_q = {}
     for s in [int(x) for x in a.seeds.split(',')] if a.seeds else []:
-        if not 0 <= s < N: p.error(f'種子幀 {s} 超出範圍 0–{N-1}')
+        if not 0 <= s < N: p.error(L(f'種子幀 {s} 超出範圍 0–{N-1}', f'seed frame {s} is out of range 0–{N-1}'))
         r = screen_quad(F[s], key)
-        if not r: p.error(f'第 {s} 格看不到完整的螢幕（被遮住、出框或反光），換一格試試')
+        if not r: p.error(L(f'第 {s} 格看不到完整的螢幕（被遮住、出框或反光），換一格試試',
+                                     f'frame {s} does not show the whole screen (covered, out of frame or washed out by glare); try another frame'))
         rw = screen_quad(F[s], key, washed=True)
         seeds_q[s] = orient((rw if rw and rw[1] > 1.15*r[1] else r)[0], ui)   # b3_03: half washed white
     turned = set()
@@ -852,7 +875,7 @@ def main():
     if a.prev:
         prev = json.loads((a.prev/'track.json').read_text(encoding='utf-8'))
         prev['source'] = json.loads((a.prev/'qa.json').read_text(encoding='utf-8'))['source']   # 連同反光／去溢色等畫法一起沿用
-        if len(prev['screen_quads']) != N or prev.get('key') != key: p.error('--prev 的影片長度或色幕顏色和這次不同')
+        if len(prev['screen_quads']) != N or prev.get('key') != key: p.error(L('--prev 的影片長度或色幕顏色和這次不同', '--prev has a different clip length or key colour from this run'))
     ref_q = (float(np.median([cv.contourArea(q) for q in seeds_q.values()])) if seeds_q else .1*h*w,
              float(np.median([aspect(q) for q in seeds_q.values()])) if seeds_q else 1.,
              np.median([angles(q) for q in seeds_q.values()], axis=0) if seeds_q else None)
